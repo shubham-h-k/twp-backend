@@ -24,7 +24,7 @@ export async function createEmployee(req: Request, res: Response) {
       nationality,
       passportNumber,
     });
-    const { passportNumber: _omit, ...safeEmployee } = employee.toObject();
+    const { passportNumber: _omit, ...safeEmployee } = employee.toJSON();
     return res.status(201).json({
       message: API_MESSAGES.EMPLOYEE_CREATED,
       employee: safeEmployee,

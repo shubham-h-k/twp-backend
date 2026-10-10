@@ -283,4 +283,20 @@ describe("Employee routes", () => {
     expect(res.status).toBe(200);
     expect(res.body.pagination.limit).toBe(100);
   });
+
+  // 15
+  it("returns id instead of _id and omits __v when creating an employee", async () => {
+    const org = await Organization.create({ name: "AD Tech" });
+    const { token } = await loginAs({ organization: org._id });
+
+    const res = await request(app)
+      .post(EMPLOYEES)
+      .send({ firstName: "A", birthDate: "1998-09-09", nationality: "India" })
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(201);
+    expect(res.body.employee).toHaveProperty("id");
+    expect(res.body.employee).not.toHaveProperty("_id");
+    expect(res.body.employee).not.toHaveProperty("__v");
+  });
 });

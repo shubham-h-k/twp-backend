@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import app from "../app";
-import Employee, { IEmployee } from "../models/Employee";
-import Organization, { IOrganization } from "../models/Organization";
 import { HydratedDocument } from "mongoose";
 import { APPLICATIONS } from "./constants";
-import Application from "../models/Application";
-import User, { IUser } from "../models/User";
 import { loginAs } from "./helpers";
+import {
+  Application,
+  Employee,
+  IEmployee,
+  IOrganization,
+  IUser,
+  Organization,
+  User,
+} from "../models";
 
 let orgA: HydratedDocument<IOrganization>;
 let orgB: HydratedDocument<IOrganization>;
@@ -77,7 +82,6 @@ describe("Application routes", () => {
   it("rejects if caseworker tries to create application ", async () => {
     const { token } = await loginAs({
       role: "caseworker",
-      organization: orgA._id,
     });
     const res = await request(app)
       .post(APPLICATIONS)
@@ -140,7 +144,7 @@ describe("Application routes", () => {
     expect(res.body.pagination.total).toBe(3);
 
     const orgIds = res.body.applications.map(
-      (a: { organization: { _id: string } }) => a.organization._id,
+      (a: { organization: { id: string } }) => a.organization.id,
     );
     expect(orgIds.every((id: string) => id === orgA._id.toString())).toBe(true);
   });
@@ -170,7 +174,7 @@ describe("Application routes", () => {
     expect(res.body.pagination.total).toBe(2);
 
     const orgIds = res.body.applications.map(
-      (a: { organization: { _id: string } }) => a.organization._id,
+      (a: { organization: { id: string } }) => a.organization.id,
     );
     expect(orgIds).toContain(orgA._id.toString());
     expect(orgIds).toContain(orgB._id.toString());
@@ -270,7 +274,7 @@ describe("Application routes", () => {
   });
 
   // 13
-  it("cap page size at 100 if it is more than 100", async () => {
+  it("caps page size at 100 if it is more than 100", async () => {
     const { token } = await loginAs();
     const res = await request(app)
       .get(`${APPLICATIONS}?limit=9999`)

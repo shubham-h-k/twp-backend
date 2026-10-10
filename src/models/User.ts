@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Role, ROLES } from "../constants/roles";
 import { MODELS } from "../constants/models";
+import { toJSONOptions } from "./schemaOptions";
 
 export interface IUser {
   name: string;
@@ -27,7 +28,7 @@ const userSchema = new mongoose.Schema<IUser>(
       ref: MODELS.ORGANIZATION,
     },
   },
-  { timestamps: true },
+  { timestamps: true, toJSON: toJSONOptions },
 );
 
 export default mongoose.model<IUser>(MODELS.USER, userSchema);

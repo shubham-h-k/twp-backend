@@ -5,8 +5,9 @@ import {
   ApplicationStatus,
   DEFAULT_APPLICATION_STATUS,
 } from "../constants/application.status";
+import { toJSONOptions } from "./schemaOptions";
 
-interface IApplication {
+export interface IApplication {
   employee: mongoose.Types.ObjectId;
   organization: mongoose.Types.ObjectId;
   status: ApplicationStatus;
@@ -45,7 +46,7 @@ const applicationSchema = new mongoose.Schema<IApplication>(
       required: true,
     },
   },
-  { timestamps: true },
+  { timestamps: true, toJSON: toJSONOptions },
 );
 
 export default mongoose.model<IApplication>(

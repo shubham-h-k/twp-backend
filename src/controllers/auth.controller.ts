@@ -35,7 +35,7 @@ export async function signup(req: Request, res: Response) {
     // 4. send back a response
     res
       .status(201)
-      .json({ message: API_MESSAGES.USER_CREATED, userId: user._id });
+      .json({ message: API_MESSAGES.USER_CREATED, userId: user.id });
   } catch (err) {
     if (
       err !== null &&
@@ -75,7 +75,7 @@ export async function login(req: Request, res: Response) {
     }
 
     const payload = {
-      userId: user._id,
+      userId: user.id,
       role: user.role,
       organization: user.organization,
     };

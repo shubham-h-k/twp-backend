@@ -35,7 +35,7 @@ export async function createApplication(req: Request, res: Response) {
 
     return res.status(201).json({
       message: API_MESSAGES.APPLICATION_CREATED,
-      applicationId: application._id,
+      applicationId: application.id,
     });
   } catch (err) {
     console.error(err);

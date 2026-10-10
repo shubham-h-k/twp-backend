@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { MODELS } from "../constants/models";
+import { toJSONOptions } from "./schemaOptions";
 
 export interface IEmployee {
   firstName: string;
@@ -40,7 +41,7 @@ const employeeSchema = new mongoose.Schema<IEmployee>(
       select: false,
     },
   },
-  { timestamps: true },
+  { timestamps: true, toJSON: toJSONOptions },
 );
 
 // unique per organization, not globally
