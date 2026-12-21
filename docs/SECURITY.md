@@ -1,109 +1,58 @@
-# Security Practices — TWP (Track Work Permit)
+Security Practices — TWP (Track Work Permit)
 
-A running record of the security decisions made while building the backend,
-and *why* each one matters. Written so I can defend every choice in an interview.
+A running record of the security decisions made while building the backend, and why each one matters. Written so every choice can be defended in an interview.
 
----
+Legend: ✅ in place · ⏳ planned
 
-## Authentication
-
-- **Passwords are hashed with bcrypt, never stored as plaintext.**
-  The database only ever holds an irreversible hash (`$2b$...`), so no one —
-  not me, not a DBA, not an attacker who steals the database — can read a user's
-  real password. This matters especially because people reuse passwords across
-  sites, so a plaintext leak would compromise their *other* accounts too.
-
-- **Password hashing is done asynchronously (`bcrypt.hash`), never the sync version.**
-  Hashing is deliberately slow (~100ms). The sync version would block Node's single
-  main thread for that whole time, freezing the entire server for *every* user on
-  *every* request. Async hands the work to the thread pool and keeps the server
-  responsive under load.
-
-- **Login verifies with `bcrypt.compare`, never by un-hashing.**
-  You can't reverse a hash. `bcrypt.compare` hashes the incoming password the same
-  way and compares hashes — so login works without the server ever seeing or storing
-  the real password.
-
-- **JWTs are signed with a secret (`JWT_SECRET`).**
-  A JWT payload is only base64-encoded (readable by anyone), NOT encrypted. The
-  signature is what proves the token was issued by our server and hasn't been
-  tampered with. Without signing, a user could edit their token's `role` to
-  `caseworker` and escalate privileges. The secret is the only thing preventing
-  token forgery — so it's treated like a master password.
-
----
-
-## Preventing information leakage
-
-- **Login returns an identical response for "email not found" and "wrong password."**
-  Same status code (401) and same message ("Invalid email or password") for both.
-  If they differed, an attacker could submit many emails and learn which ones are
-  registered (user enumeration) — building a verified list of users for phishing or
-  brute-force. Identical responses give the attacker nothing.
-
-- **Clients get generic error messages; full errors are logged server-side only.**
-  On any failure the client sees "Something went wrong"; the real error is
-  `console.error`'d on the server. Detailed errors can reveal database structure,
-  schema, or internals that help an attacker.
-
-- **A global error handler prevents stack traces from ever reaching the client.**
-  A malformed request (e.g. no body) once returned a full stack trace exposing file
-  paths, directory structure, and framework internals. The global error handler
-  (registered last, with 4 params) catches any unhandled error, logs it internally,
-  and returns a clean generic 500 — so internals never leak.
-
----
-
-## Data handling
-
-- **The password field uses `select: false` in the schema.**
-  Password hashes are excluded from query results by default, so they can't be
-  accidentally sent to the frontend. Login explicitly overrides this with
-  `.select("+password")` only where the hash is actually needed for comparison.
-  (Defense in depth — even a careless "return the user object" won't leak the hash.)
-
----
-
-## Configuration & secrets
-
-- **Secrets live in `.env`, which is never committed (`.gitignore`).**
-  The Mongo connection string (with DB password) and `JWT_SECRET` are environment
-  variables. Committing them to a public repo would expose credentials and allow
-  token forgery. Different secrets are used in production vs local.
-
-- **The server fails fast at startup if required config is missing.**
-  `MONGO_URI` and `JWT_SECRET` are checked at boot; if absent, the process exits
-  immediately with a clear message (`process.exit(1)`). Better to crash loudly at
-  startup than to sign tokens with `undefined` or fail mysteriously on every request.
-
----
-
-## Database access (MongoDB Atlas)
-
-- **Network access is restricted by IP allow-list.**
-  Only whitelisted IPs can reach the cluster. For production, the app server's IP
-  is whitelisted — NOT `0.0.0.0/0` (allow-from-anywhere), which is only acceptable
-  for local development because the DB password becomes the sole protection.
-
----
-
-## Mindset
-
-- **Defense in depth: no single layer is "safe."**
-  Error handling, authentication, authorization/RBAC, data isolation, and input
-  validation each close *some* holes, none closes all. Security is layered and
-  ongoing. The scariest bugs (e.g. one org reading another's data) often throw no
-  error at all — they succeed while returning the wrong data — so "it didn't crash"
-  never means "it's secure."
-
----
-
-## Still to implement (not done yet)
-
-- **Input validation with Zod** — validate/type every request body; reject malformed,
-  wrong-type, or invalid values before using them (never trust the client).
-- **Auth middleware** — verify the JWT on protected routes; attach the user to the request.
-- **RBAC** — enforce that a user's role permits the action.
-- **Data isolation (multi-tenancy)** — org users see only their own organization's data.
-- **Automated tests** — including a test asserting malformed input returns a clean
-  error, not a stack trace.
+Authentication
+✅ Passwords are hashed with bcrypt, never stored as plaintext. The database only holds an irreversible hash, so nobody (not a developer, not an attacker with a copy of the database) can read a user's real password. This matters because people reuse passwords: a plaintext leak would expose their other accounts.
+✅ Hashing lives in exactly one place (utils/hashPassword.ts). The controllers and the seed script both use it. One place means one algorithm and one cost setting, and no risk of hashing a password twice (which would make every login fail).
+✅ Hashing is asynchronous, never the sync version. Hashing is deliberately slow. The sync version would block Node's single main thread and freeze the server for every user while it runs.
+✅ Login verifies with bcrypt.compare, never by un-hashing. A hash can't be reversed. compare hashes the attempt the same way and compares hashes.
+✅ JWTs are signed with JWT_SECRET and carry only non-sensitive identifiers (user id, role, organization id). A JWT payload is only encoded, not encrypted: anyone can read it. The signature proves it wasn't tampered with; without it, a user could edit their token's role to caseworker. The secret is treated like a master password.
+Authorization & multi-tenancy
+✅ Every protected route runs requireAuth, then requireRole(...). Authentication answers "who are you?"; role checks answer "may you do this?". Each route declares exactly which roles are allowed, and tests check that every other role gets 403.
+✅ The organization always comes from the token, never from the request. When org staff create employees or applications, or list them, the organization is taken from req.user. A client sending organization in the body is ignored. This prevents mass assignment: a user planting data in, or reading from, another company's account.
+✅ Cross-tenant references are checked. Creating an application verifies the employee belongs to the caller's organization (compared with .equals() on ObjectIds). Another organization's employee gets the same 404 as a non-existent one, so the API doesn't confirm that it exists.
+✅ Invalid ids are rejected early with 400. mongoose.Types.ObjectId.isValid runs before any query, so malformed ids never reach the database.
+Why this matters most: the scariest multi-tenant bug throws no error at all. It returns another organization's data with a clean 200. That's why tenant isolation has its own tests for every endpoint.
+Preventing information leakage
+✅ Identical login response for "unknown email" and "wrong password". Same status (401) and same message. If they differed, an attacker could test emails and learn which ones are registered (user enumeration). ⏳ The test for this currently only sends the unknown-email request; it will be extended to compare both responses to each other.
+✅ Sensitive fields never leave the server. password and passportNumber use select: false, so queries leave them out by default. On create, select: false doesn't apply (the document is still in memory), so the employee controller removes passportNumber from the response explicitly. Tests send a passport number and assert it never comes back.
+✅ Clients get generic error messages; details are logged on the server only. A global error handler (registered last, with 4 parameters) catches anything unhandled, logs it, and returns a clean message. No stack traces, file paths or database details reach the client.
+✅ Unknown routes return a JSON 404, and malformed JSON returns a clean 400, instead of Express's default HTML error pages.
+✅ x-powered-by is disabled, so responses don't advertise the framework.
+Data integrity (with security impact)
+✅ Emails are normalized before storing (lowercase + trim), so Anika@X.com and anika@x.com can't become two accounts.
+✅ Uniqueness is enforced by unique indexes in the database, not by a lookup in code. A "does this email exist?" check can be beaten by two requests arriving at the same moment. The unique index checks during the write itself, so the second insert fails (E11000 → 409).
+✅ Employee email is unique per organization, through a partial unique index. Two organizations can each have an employee with the same email; employees without an email don't clash.
+⏳ Ownership fields made immutable (organization on employees and applications, createdBy on applications), so no future update endpoint can move a record into another organization.
+Configuration & secrets
+✅ Secrets live in .env, which is never committed. MONGO_URI (contains the database password) and JWT_SECRET are environment variables.
+✅ The server fails fast at startup if required config is missing, instead of signing tokens with undefined or failing on every request.
+✅ The connection string is never logged. Scripts log only the host and the database name. The URI contains the password, and logs end up in terminals, screenshots and hosting dashboards.
+✅ Secrets are never shared in full when asking for help. Configuration is shared with placeholders (USER:PASSWORD@cluster0.xxxxx…).
+Database access (MongoDB Atlas)
+✅ Separate Atlas projects per environment. Development lives in project twp-dev (cluster twp-dev, database twp_dev). Production will live in its own project twp-prod. Database users and network rules are set per project, so a development password cannot reach production.
+✅ Least-privilege database user. The app connects as twp_dev_user, with readWrite on twp_dev only, restricted to the twp-dev cluster. If its password leaked, only seed data would be exposed, and the user cannot create other users.
+✅ The auto-created admin database user was deleted. Atlas creates an "Atlas admin" user during setup, with access to every database in the project. Nothing needs it: managing Atlas uses the Atlas login, not a database user.
+✅ Two kinds of identity are kept separate. The Atlas login (a person, with MFA) manages projects and settings; database users (credentials inside the connection string) are only for programs.
+✅ IP access list. Only listed IP addresses can connect. The home connection's public IP changes often, so it is re-added when needed.
+Development trade-off: allowing all IPs (0.0.0.0/0) is acceptable only on twp-dev, because it holds only re-creatable fake data and its user can touch one database. Then the password is the only protection.
+Production: never 0.0.0.0/0. Only the backend host's addresses (or a private network connection when available).
+⏳ Production credentials live only in the hosting platform's environment variables, never in a local .env and never on a laptop.
+Scripts that change data
+✅ The seed script fails closed. It deletes all data, so by default it does nothing:
+refuses to run without --confirm (checked before connecting),
+after connecting, refuses any database other than twp_dev,
+prints the host and database name before deleting anything. Each check stops a different mistake: forgetting what the command does, being connected to the wrong database, and anything else (a human sees the target first).
+✅ Demo data can't belong to real people. Emails use the reserved .example domain (it can never deliver mail to anyone), passport numbers start with TEST, and the demo password is used for demo accounts only.
+Mindset
+Defense in depth: no single layer is "safe." The database user's permissions, the IP list, the seed guard, the role checks, the tenant filter and the unique indexes each close some holes; none closes all of them.
+"It didn't crash" never means "it's secure." The worst bugs succeed quietly with the wrong data. Tests target exactly those.
+Still to implement
+⏳ Close the signup hole. Signup currently accepts organization from the request body, so anyone could join any organization. It will be replaced by user creation restricted to authenticated staff; caseworkers will have no organization.
+⏳ Input validation with Zod for every body and query parameter. This also blocks NoSQL operator injection (a client sending { "$ne": null } where a plain value is expected).
+⏳ Security middleware: helmet (security headers), CORS limited to the frontend's origin, rate limiting on login, and a request body size limit.
+⏳ Production index builds as a deliberate deploy step (autoIndex: false in production), so a server restart never triggers an expensive index build.
+⏳ For a real product: encrypt passportNumber in the application before saving (field-level encryption), so even someone with full database access sees only scrambled data.

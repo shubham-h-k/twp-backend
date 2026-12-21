@@ -1,9 +1,8 @@
 # Backend Best Practices — Reference
 
 A categorized reference of the engineering best practices applied (or planned) in TWP,
-with the _why_ for each. Organized by category so it doubles as interview prep — in an
-interview, lead with the **category** (the structure), then back it with a **specific
-example** from this project (the evidence).
+with the _why_ for each. In an interview, lead with the **category**, then back it with
+a **specific example** from this project.
 
 Legend: ✅ applied · ⏳ planned
 
@@ -13,236 +12,231 @@ Legend: ✅ applied · ⏳ planned
 
 See [`SECURITY.md`](SECURITY.md) for the full detail. Summary:
 
-- ✅ Hash passwords with bcrypt; never store plaintext.
-- ✅ Async hashing (don't block the event loop).
-- ✅ Identical login response for wrong-email vs wrong-password (prevent user enumeration).
-- ✅ Generic errors to client; full errors logged server-side.
-- ✅ Global error handler so no stack trace ever leaks.
-- ✅ `select: false` on the password field.
-- ✅ Fail fast on missing config; secrets only in `.env`, never committed.
-- ✅ Sign JWTs so payloads can't be tampered with.
-- ⏳ Input validation (Zod), auth middleware, RBAC, data isolation, rate limiting.
+- ✅ bcrypt hashing in one shared function; async; identical login errors (no enumeration).
+- ✅ JWT signed, carrying only non-sensitive ids.
+- ✅ `requireAuth` + `requireRole` on every protected route.
+- ✅ Tenant taken from the token, never the request (no mass assignment).
+- ✅ Sensitive fields (`password`, `passportNumber`) never returned.
+- ✅ Global error handler; generic client errors; JSON 404; no stack traces.
+- ✅ Secrets only in `.env`; fail fast on missing config; never log the connection string.
+- ✅ Least-privilege database user per environment; admin database user deleted.
+- ✅ Destructive scripts fail closed.
+- ⏳ Zod validation, helmet, CORS, rate limiting, body size limit, protected user creation.
 
-**Mindset:** defense in depth — no single layer is "safe." The scariest bugs throw no
-error at all (e.g. returning another org's data with a clean 200), so "it didn't crash"
-never means "it's secure."
+**Mindset:** defense in depth. The scariest bugs throw no error: another organization's
+data returned with a clean `200`. "It didn't crash" never means "it's secure."
 
 ---
 
 ## 2. Error handling & resilience
 
-- ✅ **Wrap async DB/IO operations in try/catch.** They return Promises; a plain
-  try/catch around a non-awaited async call catches nothing (the error arrives after the
-  block exits). `await` inside try/catch works because it pauses until the Promise settles.
-- ✅ **Distinguish client errors (4xx) from server errors (5xx).** A duplicate email is
-  the client's fault → 409, not a generic 500. Returning the wrong class misleads the
-  frontend and hides the real cause.
-- ✅ **Global error handler as a safety net.** Registered last, with 4 params
-  `(err, req, res, next)` — that signature is how Express identifies it as an error
-  handler. Catches anything unhandled.
-- ✅ **Fail fast at startup** for missing required config, rather than failing
-  mysteriously on every request later.
-- ⏳ **`asyncHandler` wrapper** — once there are many controllers, wrap them to forward
-  errors to the global handler with `next(err)` instead of repeating try/catch everywhere.
+- ✅ **`await` inside `try/catch` for database work.** A `try/catch` around a call that
+  isn't awaited catches nothing; the error arrives after the block has exited.
+- ✅ **4xx for client mistakes, 5xx for server faults.** Duplicate email → `409`,
+  malformed id → `400`, missing resource → `404`. The frontend branches on these.
+- ✅ **Global error handler as a safety net**, registered last with 4 parameters.
+  Errors that carry a numeric `status` (like malformed JSON) keep it; everything else
+  becomes a generic `500`.
+- ✅ **Fail fast at startup** on missing configuration.
+- ✅ **Scripts set `process.exitCode` instead of calling `process.exit()`**, so
+  `finally` blocks (like disconnecting) still run, and the failure is still reported.
+- ⏳ **`asyncHandler` wrapper** to forward errors with `next(err)` instead of repeating
+  `try/catch` in every controller.
 
 ---
 
-## 3. Input validation
+## 3. Input validation & data integrity
 
-- ✅ **Never trust the client.** Validate presence of required fields before using them.
-- ✅ **Constrain values at the schema level** (`enum` on `role`) so invalid data can't be
-  stored even if a check is missed — "make invalid states unrepresentable."
-- ⏳ **Zod for full validation** — declare the exact expected shape (types, formats,
-  lengths) once and reject anything that doesn't match, in one place, with clear errors.
-  Catches missing fields, wrong types, and invalid values together.
+- ✅ **Never trust the client.** Required fields checked; ObjectIds validated before
+  querying.
+- ✅ **Constrain values in the schema** (`enum` for roles and statuses): invalid states
+  can't be stored even if a check is missed.
+- ✅ **Normalize before storing or comparing** (`lowercase` + `trim` on emails). A unique
+  index is only as good as the values it receives.
+- ⏳ **Store codes, not free text** (two-letter country codes for nationality), so
+  "India", "Indian" and "IN" can't become three values. The seed already uses codes;
+  the schema doesn't enforce them yet.
+- ✅ **Know who enforces what.** Validators and transforms (`required`, `enum`, `trim`)
+  run in Mongoose, in the app. Index rules (`unique`) are enforced by MongoDB. Writes
+  that bypass Mongoose get no validation, only index rules.
+- ⏳ **Zod** for every request body and query parameter: one declared shape, clear errors.
+- ⏳ **`immutable: true` on ownership fields** (`organization`, `createdBy`).
 
 ---
 
-## 4. Code organization / architecture
+## 4. Code organization
 
-- ✅ **Separation of concerns** — routes (paths) / controllers (logic) / models (data) /
-  config (env, db). Each file has one job.
-- ✅ **Single responsibility** — e.g. `db.ts` connects and _throws_ on failure; the caller
-  decides what to do about it. A config module shouldn't decide to kill the process.
-- ✅ **Thin `index.ts`** — it only wires pieces together (~30 lines), it doesn't contain
-  business logic.
-- **Why it matters:** navigable, testable, and it's the expected answer to
-  "how do you structure an Express application?"
+- ✅ **Separation of concerns:** routes (paths) / middleware (auth, roles) / controllers
+  (request logic) / models (data) / config / constants / utils.
+- ✅ **Single responsibility:** `db.ts` connects and throws; the caller decides what to do.
+- ✅ **Thin `index.ts`:** it wires pieces together, nothing more.
+- ✅ **Constants as single sources of truth:** `ROLE`, `APPLICATION_STATUS`, `MODELS`,
+  `API_MESSAGES`. Each value is written once.
+- ✅ **Model barrel** imported by the app, so every model is registered before use.
 
 ---
 
 ## 5. Naming & readability
 
-- ✅ **Clear, unambiguous names.** `role: "org_staff"` (not `role1`), and renamed to avoid
-  clashing with the separate `organization` reference field.
-- ✅ **Destructuring** for readable field extraction (`const { email, password } = req.body`).
-- ✅ **Consistent response shapes** — every endpoint returns `{ message, ... }` so the
-  frontend reads `res.data.message` the same way everywhere.
-- **Why:** code is read far more than written — by future-you, by interviewers reading
-  your GitHub, by teammates.
+- ✅ **Clear names** (`org_staff`, `ALLOWED_DB`, `DEMO_PASSWORD`, `dbName`).
+- ✅ **Consistent response shapes** (`{ message, ... }`).
+- ✅ **Readable test data:** fixed demo records with real-looking names, each chosen to
+  demonstrate a rule.
+- ⏳ Seed variables named after the records they hold (`anika`, `brightlane`) instead of
+  numbers.
 
 ---
 
 ## 6. Data modeling
 
-- ✅ **Right types and constraints** — `unique` on email, `enum` on role, `required` where
-  appropriate, `timestamps: true` for automatic `createdAt`/`updatedAt`.
-- ✅ **References over duplicated strings** — `organization` stored as an `ObjectId` ref,
-  not a copied name. One source of truth; rename once and everyone sees it; prevents
-  phantom duplicates from typos.
-- ✅ **Optional where the domain says so** — `organization` is not required, because
-  caseworkers legitimately don't belong to one (MongoDB lets the field simply not exist).
-- ✅ **Normalize before storing** — `lowercase` + `trim` on email so `A@B.com` and
-  `a@b.com` don't become two accounts and the unique index actually works.
+- ✅ **References over copied values:** `organization` stored as an ObjectId, not a name.
+  One source of truth (normalization).
+- ✅ **Optional where the domain says so:** caseworkers have no organization.
+- ✅ **Uniqueness scoped to the real rule:** employee email unique **per organization**
+  (compound index), and only when present (partial index).
+- ✅ **`_id` inside the server, `id` in API responses**, via shared `toJSON` options.
+- **Normalize by default; denormalize only for a specific slow read, and only data that
+  rarely changes.**
 
 ---
 
-## 7. Performance & scalability
+## 7. Indexes & performance
 
-- ✅ **Index the fields you query often.** `unique: true` on email creates an index that
-  both enforces uniqueness and speeds up the login lookup. Indexes speed reads, slightly
-  slow writes, and cost storage — so index what you _query_, not everything.
-- ✅ **Never block the event loop.** Node runs on a single main thread; a synchronous slow
-  operation (e.g. `hashSync`) freezes _every_ request for _every_ user. Use async so the
-  work goes to the thread pool / OS and the main thread stays free.
-- **Know the split:** CPU-bound work (hashing) uses the limited thread pool (default 4
-  workers); I/O-bound work (DB, network) doesn't and scales to thousands. Node is great
-  for I/O-heavy apps (like this one), weaker for CPU-heavy work.
-- ⏳ **Pagination** on list endpoints — never return thousands of records in one response.
-- ⏳ **Avoid N+1 queries** — fetch related data in one query (e.g. Mongoose `populate`)
-  rather than looping.
+- ✅ **An index is a sorted list of values pointing to documents.** It gives fast
+  lookups, ranges, sorting and uniqueness, at the cost of slower writes and extra storage.
+- ✅ **Every index must answer "which query uses me?"** Index the fields you filter,
+  sort or enforce uniqueness on; not everything.
+- ✅ **Match compound indexes to queries:** filter fields first, then sort fields. A
+  compound index also serves queries on its leading field.
+- ✅ **`ref` does not create an index.** Reference fields that are queried get one
+  explicitly.
+- ✅ **Indexes are synced deliberately** (`syncIndexes()` in scripts), not left to
+  background `autoIndex`.
+- ✅ **Deterministic sort with a unique tiebreaker** (`createdAt`, then `_id`) for
+  pagination.
+- ✅ **Pagination with a maximum page size** (capped at 100).
+- ✅ **Never block the event loop:** async hashing; CPU-heavy work is Node's weak spot.
+- ✅ **No N+1 queries:** `populate` fetches related documents in one extra query (`$in`),
+  not one query per row.
+- ⏳ `autoIndex: false` in production; index builds as a deploy step.
 
 ---
 
 ## 8. API design (REST)
 
-- ✅ **Resource-based URLs (nouns), HTTP methods as verbs** —
-  `GET /api/applications`, `POST /api/applications`, `GET /api/applications/:id`.
-- ✅ **Correct status codes** — 201 created, 400 bad request, 401 unauthorized,
-  409 conflict, 500 server error. The frontend branches on these; they're a contract,
-  not decoration.
-- ✅ **`/api` prefix** — separates API routes from anything else served; eases deploy routing.
-- ✅ **Pragmatism over purity** — auth endpoints (`/login`, `/signup`) are verb-shaped by
-  convention, and that's fine. Don't contort the design to satisfy REST purity.
-- **Interview note:** REST vs GraphQL — REST is simpler and caches well; GraphQL solves
-  over-fetching and multi-request assembly at the cost of complexity. The answer is the
-  _tradeoff_, not "one is better."
+- ✅ **Resource URLs, HTTP methods as verbs:** `GET /employees`, `POST /applications`.
+- ✅ **Correct status codes:** 201, 400, 401, 403, 404, 409, 500. They're a contract.
+- ✅ **Versioned prefix** `/api/v1`, so breaking changes can go to `/api/v2`.
+- ✅ **Pragmatism over purity:** `/auth/login` is verb-shaped by convention, and that's fine.
+- **REST vs GraphQL:** the answer is the trade-off, never "one is better."
 
 ---
 
-## 9. Configuration management
+## 9. Configuration & environments
 
-- ✅ **One validated config module** (`env.ts`) that loads, checks, and exports a typed
-  `env` object. Validated once (fail fast), typed everywhere, and a single list of what
-  the app needs.
-- ✅ **Export as a single object**, not loose named exports — TypeScript's type narrowing
-  (from the `if (!X)` checks) survives into an object's inferred type but is _lost_ across
-  a bare `export { X }` (which re-exports at the original `string | undefined` type).
-- ✅ **Load env before anything reads it.** Imports run first, depth-first, and top-level
-  code in a module runs at _import_ time. So `dotenv.config()` must run inside the
-  earliest-loaded module — reading `process.env` at the top of a file imported before
-  dotenv runs would read `undefined`.
+- ✅ **One validated config module** (`env.ts`), exported as one typed object.
+- ✅ **Load environment variables before anything reads them.**
+- ✅ **Same code, different configuration per environment.** Development, test
+  (in-memory) and production differ only in environment variables.
+- ✅ **Separate projects, databases and users per environment** (`twp-dev` now,
+  `twp-prod` later). The development password can't reach production.
+- ✅ **`.env` never committed;** production secrets only in the hosting platform.
 
 ---
 
 ## 10. Testing
 
-- ✅ **Automated tests for the auth flow** — 6 tests: valid signup (201), missing fields
-  (400), duplicate email (409), valid login (200 + token), wrong password (401),
-  unknown email (401), and that unknown-email and wrong-password return an _identical_
-  response (proves the user-enumeration defense holds).
-- ✅ **Tooling:** Vitest + Supertest. Supertest fires HTTP requests at the exported Express
-  `app` in-memory — no running server, no open port. (Chose Vitest over Jest because
-  `ts-jest` doesn't yet support TypeScript 7; Vitest handles TS natively and shares Jest's
-  API, so the concepts transfer.)
-- ✅ **Test isolation with an in-memory database** (`mongodb-memory-server`) — a throwaway
-  MongoDB runs in RAM for the test run only, wiped between every test (`afterEach`). Tests
-  never touch the real Atlas database, need no network, and start from a clean slate every
-  run. This makes tests **isolated** (no test affects another) and **repeatable** (same
-  result every run) — and portable to CI later, since they spin up their own database.
-- ✅ **Test the failure cases**, not just the happy path — the suite is mostly failure and
-  security cases, because those are where real bugs and risks live.
-- **Framework for finding cases (any endpoint):** happy path · missing input · invalid
-  input · business-rule violations · edge cases. Test the cases that are _likely_ or
-  _dangerous_, not every conceivable input.
-- **Judgment:** test what matters (security, business logic), not trivia. And note the
-  limit — a test proves the code matches your _stated expectation_; it can't catch a
-  mistake in the expectation itself. Its main value is catching _regressions_ (behavior
-  silently changing later) and implementation-vs-intent bugs. Correctness of intent comes
-  from specs and code review, not tests.
+- ✅ **Tooling:** Vitest + Supertest, against `mongodb-memory-server` wiped between tests.
+  Isolated, repeatable, no network, portable to CI.
+- ✅ **Test what fails silently and harmfully.** Ask: "if someone deleted this line,
+  would anything fail loudly?" If not, and the damage is real, it needs a test (tenant
+  isolation, passport exposure, case-insensitive duplicate emails).
+- ✅ **Tests have two jobs:** describe the rules (especially business rules) and catch
+  silent breakage of rules everyone "knows."
+- ✅ **Role tests generated from the allowed list:** test every role that is _not_
+  allowed, so a newly added role is covered automatically.
+- ✅ **Avoid vacuous passes:** check the list length before asserting "every item…", or
+  an empty list passes.
+- ✅ **Setup checks vs behavior checks:** assert the setup worked (signup returned 201)
+  before testing the behavior that depends on it.
+- ✅ **Regression tests** for every bug found (model registration, sparse-index
+  duplicates).
+- ✅ **Comparing two responses to each other** proves "identical response" claims
+  better than checking each against a hardcoded string.
+- **Limit:** a test proves the code matches your stated expectation; it can't catch a
+  wrong expectation.
 
-### Testability (a related but distinct practice — belongs with architecture)
+### Testability (a property of the production code)
 
-- ✅ **Separated `app.ts` (builds the app) from `index.ts` (starts the server).** The app
-  is exported without listening on a port, so tests import and exercise it directly via
-  Supertest. This is the dependency-injection idea again: the server imports the app; the
-  app doesn't reach for the server.
-- **Testability vs testing:** _testability_ is a property of the production code (is it
-  structured so it _can_ be tested easily?); _testing_ is a property of the test code (are
-  the tests good?). Good testability is the precondition that makes good testing possible.
+- ✅ `app.ts` / `index.ts` split; the app is importable without a port.
 
 ---
 
-## 11. Version control hygiene
+## 11. Scripts that change data
 
-- ✅ **Meaningful commit messages** — each reads as a one-line changelog; the history is
-  visible to recruiters on GitHub and signals deliberate work.
-- ✅ **`.gitignore`** excludes `node_modules` (huge, regenerable), `dist` (build output),
-  and `.env` (secrets). Commit _source_, never _generated output_ or _secrets_.
-- ✅ **Commit per working milestone** — a self-contained change that runs, not per line
-  and not a giant half-broken dump.
-
----
-
-## 12. Documentation
-
-- ✅ **README** — what it is, how to run it, architecture, and _why_ each stack choice
-  was made. The first thing a recruiter reads.
-- ✅ **SECURITY.md** — security decisions, worth its own file (highest stakes, best
-  interview material).
-- ✅ **DECISIONS.md** — notable tradeoffs and why.
-- **Principle:** document _decisions and the why_, not every line. Proving choices were
-  _deliberate_ is what matters.
+- ✅ **Fail closed:** doing nothing is the default; destruction needs `--confirm`.
+- ✅ **Check where you actually are,** not what you intended: compare the connected
+  database's name, after connecting.
+- ✅ **Show the target before acting** (host and database name, never the full URI).
+- ✅ **Idempotent:** running the seed twice gives the same result; a half-finished run is
+  fixed by running it again.
+- ✅ **Self-verifying output:** counts read from the database, not hardcoded.
+- ⏳ `scripts/` included in type-checking and linting.
 
 ---
 
-## 13. Logging & observability
+## 12. Version control
 
-- ✅ **Log errors server-side** (`console.error`) while returning generic messages to the
-  client.
-- ⏳ **Structured logging** (e.g. pino/winston) and **request logging** (e.g. morgan) —
-  for a production-grade app, so logs are searchable and requests traceable.
+- ✅ **Meaningful commit messages:** each reads as a one-line changelog.
+- ✅ **`.gitignore`** excludes `node_modules`, `dist` and `.env`.
+- ✅ **Commit per working milestone.**
+- ✅ **Rewrite history only on personal branches** (`--force-with-lease`, never on
+  shared branches).
 
 ---
 
-## 14. Type safety
+## 13. Documentation
 
-- ✅ **`strict: true`** in tsconfig — catches whole classes of bugs (e.g. the
-  `string | undefined` env checks) before runtime.
-- ✅ **Let types narrow** via guard checks rather than suppressing with `!`.
-- ⏳ **Avoid `any`** — the one current hole is `catch (err: any)` to read `err.code`;
-  the stricter pattern is `catch (err: unknown)` then narrow before use.
+- ✅ **README:** what it is, how to run it, the API, demo logins, known limitations,
+  roadmap.
+- ✅ **SECURITY.md, DECISIONS.md, BEST_PRACTICES.md:** decisions and the _why_,
+  including the honest trade-offs.
+- **Principle:** document decisions and reasons, not every line.
+
+---
+
+## 14. Logging & observability
+
+- ✅ **Log errors on the server; return generic messages to clients.**
+- ✅ **Never log secrets** (connection strings, tokens, passwords).
+- ⏳ Structured logging (pino) and request logging.
+- ⏳ Atlas alerts on the production project only.
+
+---
+
+## 15. Type safety
+
+- ✅ **`strict: true`.**
+- ✅ **Let types narrow through checks** rather than overriding them with `!`.
+- ✅ **`unknown` instead of `any` for errors,** narrowed before use, in the global error
+  handler. ⏳ The same in every controller's `catch`.
+- ✅ **Types derived from constants** (`Role`, `ApplicationStatus`), so the type and the
+  runtime list can't drift apart.
 
 ---
 
 ## Job-description buzzword → evidence map
 
-Job descriptions ask for "clean, maintainable, scalable, testable code." Those aren't
-separate categories — they overlap, and one decision often satisfies several. When a JD
-(or interviewer) uses a buzzword, map it to the concrete sections above and cite a specific
-example:
+| JD buzzword           | Sections | Example to cite                                                                   |
+| --------------------- | -------- | --------------------------------------------------------------------------------- |
+| **Clean code**        | 4, 5     | Constants as single sources of truth; one job per file                            |
+| **Maintainable**      | 4, 13    | Routes / middleware / controllers / models separation; decisions documented       |
+| **Scalable**          | 7        | Indexes matched to queries; deterministic pagination with a cap; async hashing    |
+| **Testable**          | 10       | `app.ts` / `index.ts` split; in-memory database; role tests from the allowed list |
+| **Secure**            | 1        | Tenant from the token; least-privilege database users; fail-closed scripts        |
+| **Robust / reliable** | 2, 11    | Global error handler; fail-fast config; idempotent, guarded seed                  |
+| **Well-designed API** | 8        | Versioned resource URLs; correct status codes; `id` not `_id` in responses        |
 
-| JD buzzword           | Maps to sections                         | Example to cite                                                                                       |
-| --------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Clean code**        | 5 (Naming/Readability), 4 (Organization) | Destructuring, consistent response shapes, single-responsibility files                                |
-| **Maintainable**      | 4 (Organization), 5 (Naming), 12 (Docs)  | routes/controllers/models/config separation; thin `index.ts`                                          |
-| **Scalable**          | 7 (Performance)                          | Async (non-blocking) hashing; indexing queried fields; planned pagination; I/O vs CPU-bound reasoning |
-| **Testable**          | 10 (Testing/Testability)                 | `app.ts`/`index.ts` split; dependency injection; in-memory isolated test DB                           |
-| **Secure**            | 1 (Security) → `SECURITY.md`             | Hashing, enumeration defense, no info leakage, defense in depth                                       |
-| **Robust / reliable** | 2 (Error handling)                       | Global error handler; 4xx vs 5xx; fail-fast config                                                    |
-| **Well-designed API** | 8 (REST)                                 | Resource URLs, correct status codes, consistent shapes                                                |
-
-**Interview delivery:** lead with the _structure_ (the category), then prove it with the
-_example_. "Maintainable — I separated routes, controllers, models, and config so each file
-has one job; here's how that made adding a new endpoint a one-file change." Structure +
-concrete evidence = the senior register. A flat list of buzzwords is the junior one.
+**Interview delivery:** lead with the category, then prove it with the example.
+"Secure: the tenant always comes from the token, never the request body, and tests
+check that a user from one organization can't read another's data."
