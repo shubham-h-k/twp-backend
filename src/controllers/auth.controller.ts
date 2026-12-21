@@ -4,6 +4,7 @@ import User from "../models/User";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { API_MESSAGES } from "../constants/api.messages";
+import { hashPassword } from "../utils/hashPassword";
 
 export async function signup(req: Request, res: Response) {
   // 1. pull email, password, name, role from req.body
@@ -15,8 +16,7 @@ export async function signup(req: Request, res: Response) {
 
   try {
     // 2. hash the password with bcrypt
-    const salt = await bcrypt.genSalt(10);
-    const hash = await bcrypt.hash(password, salt);
+    const hash = await hashPassword(password);
 
     // TEMPORARY: accepting organization from the client is a mass-assignment
     // vulnerability — any user could assign themselves to any tenant.

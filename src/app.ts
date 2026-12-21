@@ -6,7 +6,7 @@ import employeeRoutes from "./routes/employee.routes";
 import { API_MESSAGES } from "./constants/api.messages";
 
 const app = express();
-app.use(express.json());
+app.use(express.json()); // parse JSON request bodies
 
 app.disable("x-powered-by");
 
