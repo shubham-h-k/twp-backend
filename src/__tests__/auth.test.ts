@@ -25,13 +25,33 @@ describe("Auth routes", () => {
 
   // 3
   it("returns identical response for unknown email or wrong password", async () => {
-    // both should be 401 with the SAME message - this proves no user enumeration
+    // unknown email and wrong password must be indistinguishable (same status, same body),
+    // otherwise the API reveals which emails are registered (user enumeration)
+    await request(app).post(`${AUTH}/signup`).send(validUser);
+
+    const correctCredentials = await request(app)
+      .post(`${AUTH}/login`)
+      .send({ email: validUser.email, password: validUser.password });
+
+    const wrongPassword = await request(app)
+      .post(`${AUTH}/login`)
+      .send({ email: validUser.email, password: "whatever123" });
+
     const unknownEmail = await request(app)
       .post(`${AUTH}/login`)
-      .send({ email: "nobody@nowhere.com", password: "whatever123" });
+      .send({ email: "nobody@nowhere.com", password: validUser.password });
+
+    expect(correctCredentials.status).toBe(200);
+    expect(correctCredentials.body.message).toBe("Login successful");
+
+    expect(wrongPassword.status).toBe(401);
+    expect(wrongPassword.body.message).toBe("Invalid email or password");
 
     expect(unknownEmail.status).toBe(401);
     expect(unknownEmail.body.message).toBe("Invalid email or password");
+
+    expect(wrongPassword.status).toBe(unknownEmail.status);
+    expect(wrongPassword.body).toEqual(unknownEmail.body);
   });
 
   // 4
@@ -90,5 +110,30 @@ describe("Auth routes", () => {
       .set("Authorization", `Bearer ${login.body.token}`);
     expect(res.status).toBe(200);
     expect(res.body.user.role).toBe("org_staff");
+  });
+
+  // 10
+  it("rejects signup with email of different cases and spaces", async () => {
+    const firstSignup = await request(app)
+      .post(`${AUTH}/signup`)
+      .send(validUser);
+    const upperCaseSignup = await request(app)
+      .post(`${AUTH}/signup`)
+      .send({ ...validUser, email: validUser.email.toUpperCase() });
+    const paddedSignup = await request(app)
+      .post(`${AUTH}/signup`)
+      .send({
+        ...validUser,
+        email: `   ${validUser.email}   `,
+      });
+
+    expect(firstSignup.status).toBe(201);
+    expect(firstSignup.body.message).toBe("User created");
+
+    expect(upperCaseSignup.status).toBe(409);
+    expect(upperCaseSignup.body.message).toBe("Email already registered");
+
+    expect(paddedSignup.status).toBe(409);
+    expect(paddedSignup.body.message).toBe("Email already registered");
   });
 });
