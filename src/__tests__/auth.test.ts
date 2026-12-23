@@ -3,6 +3,7 @@ import request from "supertest";
 import app from "../app";
 import { validUser } from "./fixtures";
 import { AUTH } from "./constants";
+import { createTestUser } from "./helpers";
 
 describe("Auth routes", () => {
   // 1
@@ -27,7 +28,7 @@ describe("Auth routes", () => {
   it("returns identical response for unknown email or wrong password", async () => {
     // unknown email and wrong password must be indistinguishable (same status, same body),
     // otherwise the API reveals which emails are registered (user enumeration)
-    await request(app).post(`${AUTH}/signup`).send(validUser);
+    await createTestUser();
 
     const correctCredentials = await request(app)
       .post(`${AUTH}/login`)
@@ -65,12 +66,12 @@ describe("Auth routes", () => {
   // 5
   it("logs in with correct credentials and returns a token", async () => {
     // first create the user
-    await request(app).post(`${AUTH}/signup`).send(validUser);
+    await createTestUser();
 
     // ...then log in as them
     const res = await request(app)
       .post(`${AUTH}/login`)
-      .send({ email: "test@test.com", password: "test123" });
+      .send({ email: validUser.email, password: validUser.password });
     expect(res.status).toBe(200);
     expect(res.body.token).toBeDefined();
   });
@@ -78,7 +79,7 @@ describe("Auth routes", () => {
   // 6
   it("rejects duplicate email signup", async () => {
     // first create the user
-    await request(app).post(`${AUTH}/signup`).send(validUser);
+    await createTestUser();
 
     const res = await request(app).post(`${AUTH}/signup`).send(validUser);
 
@@ -101,7 +102,7 @@ describe("Auth routes", () => {
 
   // 9
   it("returns user data on /me with a valid token", async () => {
-    await request(app).post(`${AUTH}/signup`).send(validUser);
+    await createTestUser();
     const login = await request(app)
       .post(`${AUTH}/login`)
       .send({ email: validUser.email, password: validUser.password });
@@ -114,9 +115,7 @@ describe("Auth routes", () => {
 
   // 10
   it("rejects signup with email of different cases and spaces", async () => {
-    const firstSignup = await request(app)
-      .post(`${AUTH}/signup`)
-      .send(validUser);
+    await createTestUser();
     const upperCaseSignup = await request(app)
       .post(`${AUTH}/signup`)
       .send({ ...validUser, email: validUser.email.toUpperCase() });
@@ -126,9 +125,6 @@ describe("Auth routes", () => {
         ...validUser,
         email: `   ${validUser.email}   `,
       });
-
-    expect(firstSignup.status).toBe(201);
-    expect(firstSignup.body.message).toBe("User created");
 
     expect(upperCaseSignup.status).toBe(409);
     expect(upperCaseSignup.body.message).toBe("Email already registered");
