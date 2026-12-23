@@ -3,20 +3,9 @@ import request from "supertest";
 import app from "../app";
 import { validUser } from "./fixtures";
 import { AUTH } from "./constants";
-import { createTestUser } from "./helpers";
+import { createTestUser, loginAs } from "./helpers";
 
 describe("Auth routes", () => {
-  // 1
-  it("rejects signup with missing fields", async () => {
-    const res = await request(app)
-      .post(`${AUTH}/signup`)
-      .send({ email: "test@test.com" }); // missing password, name, role
-
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe("Missing required field");
-  });
-
-  // 2
   it("rejects login with missing fields", async () => {
     const res = await request(app)
       .post(`${AUTH}/login`)
@@ -24,7 +13,6 @@ describe("Auth routes", () => {
     expect(res.status).toBe(400);
   });
 
-  // 3
   it("returns identical response for unknown email or wrong password", async () => {
     // unknown email and wrong password must be indistinguishable (same status, same body),
     // otherwise the API reveals which emails are registered (user enumeration)
@@ -55,15 +43,6 @@ describe("Auth routes", () => {
     expect(wrongPassword.body).toEqual(unknownEmail.body);
   });
 
-  // 4
-  it("creates a user on valid signup", async () => {
-    const res = await request(app).post(`${AUTH}/signup`).send(validUser);
-
-    expect(res.status).toBe(201);
-    expect(res.body.userId).toBeDefined();
-  });
-
-  // 5
   it("logs in with correct credentials and returns a token", async () => {
     // first create the user
     await createTestUser();
@@ -76,23 +55,11 @@ describe("Auth routes", () => {
     expect(res.body.token).toBeDefined();
   });
 
-  // 6
-  it("rejects duplicate email signup", async () => {
-    // first create the user
-    await createTestUser();
-
-    const res = await request(app).post(`${AUTH}/signup`).send(validUser);
-
-    expect(res.status).toBe(409);
-  });
-
-  // 7
   it("rejects /me with no token", async () => {
     const res = await request(app).get(`${AUTH}/me`);
     expect(res.status).toBe(401);
   });
 
-  // 8
   it("rejects /me with an invalid token", async () => {
     const res = await request(app)
       .get(`${AUTH}/me`)
@@ -100,36 +67,19 @@ describe("Auth routes", () => {
     expect(res.status).toBe(401);
   });
 
-  // 9
   it("returns user data on /me with a valid token", async () => {
-    await createTestUser();
-    const login = await request(app)
-      .post(`${AUTH}/login`)
-      .send({ email: validUser.email, password: validUser.password });
+    const { token } = await loginAs();
     const res = await request(app)
       .get(`${AUTH}/me`)
-      .set("Authorization", `Bearer ${login.body.token}`);
+      .set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body.user.role).toBe("org_staff");
   });
 
-  // 10
-  it("rejects signup with email of different cases and spaces", async () => {
-    await createTestUser();
-    const upperCaseSignup = await request(app)
-      .post(`${AUTH}/signup`)
-      .send({ ...validUser, email: validUser.email.toUpperCase() });
-    const paddedSignup = await request(app)
-      .post(`${AUTH}/signup`)
-      .send({
-        ...validUser,
-        email: `   ${validUser.email}   `,
-      });
+  it("has no public signup route", async () => {
+    // users must never be able to create their own account
+    const res = await request(app).post(`${AUTH}/signup`).send(validUser);
 
-    expect(upperCaseSignup.status).toBe(409);
-    expect(upperCaseSignup.body.message).toBe("Email already registered");
-
-    expect(paddedSignup.status).toBe(409);
-    expect(paddedSignup.body.message).toBe("Email already registered");
+    expect(res.status).toBe(404);
   });
 });
