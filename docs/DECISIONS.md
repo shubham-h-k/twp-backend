@@ -22,18 +22,19 @@ With MongoDB:
 - references (`ref`) are not enforced; nothing stops a dangling id,
 - deleting an organization doesn't check for its employees,
 - uniqueness is enforced only through indexes, and required fields only by Mongoose.
-  **Plan:** finish V1 on MongoDB, deploy it, then port the data layer to PostgreSQL as
-  V2. The port isolates one variable (the database), and the before/after comparison is
-  the point.
-  **Lesson:** choose a database by the **shape of the data** and how much integrity it
-  needs. Linked business records point to relational; self-contained documents point to
-  a document database.
+
+**Plan:** finish V1 on MongoDB, deploy it, then port the data layer to PostgreSQL as
+V2. The port isolates one variable (the database), and the before/after comparison is
+the point.
+**Lesson:** choose a database by the **shape of the data** and how much integrity it
+needs. Linked business records point to relational; self-contained documents point to
+a document database.
 
 ### bcryptjs over bcrypt
 
 **Chose:** `bcryptjs` (pure JavaScript).
 **Because:** no native compilation, so it installs and deploys cleanly anywhere. The
-speed difference is irrelevant at this scale (hashing happens only at signup and login).
+speed difference is irrelevant at this scale (hashing happens only when a user is created or logs in).
 **Principle:** "faster" isn't automatically "better". Deployment reliability wins here.
 
 ### REST over GraphQL / tRPC
@@ -99,6 +100,20 @@ place. Schema `enum`s use the derived lists.
 ---
 
 ## API & data
+
+### Remove public signup
+
+**Problem:** anyone could sign up and choose any organization, so a stranger could read a
+customer's employees and applications.
+**Chose:** delete signup completely. Organizations, caseworkers and the first staff users
+are created by script.
+**Rejected:** keeping signup and validating the organization, because the server can't
+know whether a stranger really works there.
+**Trade-off:** there is no self-serve onboarding, so each new company is set up by script.
+That is acceptable for V1, since B2B customers are often set up by the vendor. Until
+`POST /users` exists, adding a teammate needs a script too.
+**Order of work:** the test helpers created users through signup, so they were changed
+first. Every step ended with all tests passing.
 
 ### The organization always comes from the token
 
@@ -166,13 +181,15 @@ deployment to maintain with little benefit.
 - `deleteMany` (keeps collections and indexes), then `syncIndexes()`, then inserts;
 - fixed, hand-written demo data instead of random generated data;
 - a summary that counts what's actually in the database.
-  **Because:**
+
+**Because:**
+
 - **`syncIndexes()` after cleaning, before inserting:** on empty collections, index
   builds are instant and can't fail on old data. It must run before inserts so the
   unique rules are in place.
 - **Not relying on `autoIndex`:** Mongoose builds indexes in the background. In a short
-  script that disconnects quickly, one index was observed missing. `await
-syncIndexes()` is deterministic and also removes indexes no longer in the schemas.
+  script that disconnects quickly, one index was observed missing. Awaiting
+  `syncIndexes()` is deterministic and also removes indexes no longer in the schemas.
 - **Fixed data:** demo logins in the README always work, and each record demonstrates a
   rule (same email in two organizations, employees without email, an application
   created by a second staff member).
@@ -183,6 +200,15 @@ syncIndexes()` is deterministic and also removes indexes no longer in the schema
 **Chose:** `mongodb-memory-server`, wiped between tests.
 **Because:** tests stay isolated and repeatable, need no network, and can't touch real
 data. They also run in CI without setup.
+
+### Test users created through the model, not the API
+
+**Chose:** a `createTestUser` helper that hashes the password and saves with the model;
+`loginAs` uses it and then logs in through the real login endpoint.
+**Because:** setup shouldn't depend on an endpoint the test isn't about, and tests need
+users no endpoint can create, such as caseworkers.
+**Trade-off:** skipping the API skips what the API does, so the helper must hash the
+password itself.
 
 ---
 

@@ -30,6 +30,9 @@ Two kinds of users log in:
 Employees (the permit applicants) are **records**, not login users. The employer
 manages everything on their behalf.
 
+There is **no public signup**. In V1, organizations, caseworkers and the first staff
+users are created by script.
+
 ---
 
 ## Tech stack & why
@@ -104,11 +107,10 @@ All endpoints are under **`/api/v1`**. Protected endpoints need an
 
 | Method | Path            | Who                   | Purpose                                         | Success | Failure                      |
 | ------ | --------------- | --------------------- | ----------------------------------------------- | ------- | ---------------------------- |
-| POST   | `/auth/signup`  | public                | Create a user                                   | 201     | 400, 409 duplicate email     |
 | POST   | `/auth/login`   | public                | Get a JWT                                       | 200     | 400, 401 invalid credentials |
 | GET    | `/auth/me`      | any logged-in user    | Current user                                    | 200     | 401                          |
 | POST   | `/employees`    | org_staff             | Create an employee in your organization         | 201     | 400, 401, 403, 409           |
-| GET    | `/employees`    | org_staff             | List your organization's employees (paginated)  | 200     | 400, 401, 403                |
+| GET    | `/employees`    | org_staff             | List your organization's employees (paginated)  | 200     | 401, 403                     |
 | POST   | `/applications` | org_staff             | Create an application for one of your employees | 201     | 400, 401, 403, 404           |
 | GET    | `/applications` | org_staff, caseworker | List applications (see below)                   | 200     | 400, 401, 403                |
 
@@ -200,7 +202,8 @@ open port.
 
 What the suites cover:
 
-- **Auth:** signup, login, `/me`, missing fields, duplicate email, invalid tokens.
+- **Auth:** login, `/me`, missing fields, invalid tokens, identical errors for an unknown
+  email and a wrong password, and that no public signup route exists.
 - **Employees:** creation, tenant isolation, role restrictions, mass-assignment
   protection, passport number never exposed, per-organization email uniqueness,
   pagination limits, response shape (`id`, no `_id` / `__v`).
@@ -217,22 +220,24 @@ npm run test:run
 
 ## Known limitations (being worked on)
 
-- **Signup accepts an organization from the request body.** Anyone could join any
-  organization. This will be replaced by user creation restricted to authenticated
-  staff.
+- **Staff can't add teammates yet.** New users can only be created by script. An endpoint
+  for org staff to add staff to their own organization is next.
+- **No onboarding for new companies.** A new organization and its first staff user are
+  created by script; there is no self-serve registration or admin panel in V1.
 - **Workflow transitions are not built yet.** Applications are created as `draft`;
-  status changes with history are next.
+  status changes with history come after that.
 - **`scripts/` is not type-checked or linted** by `npm run check` (only `src/` is).
 
 ---
 
 ## Roadmap
 
-1. Protected user creation (close the signup hole; caseworkers have no organization)
+1. Org staff add teammates to their own organization (`POST /users`)
 2. Application detail + status transitions with history
 3. Document upload
 4. Request validation with Zod; security middleware (helmet, CORS, rate limiting)
-5. Deployment (Railway/Render) with a separate production database
+5. Deployment (Railway/Render) with a separate production database, and a script that
+   adds an organization with its first staff user
 6. **V2:** port the data layer to PostgreSQL
 
 ---

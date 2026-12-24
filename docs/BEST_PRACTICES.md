@@ -14,6 +14,7 @@ See [`SECURITY.md`](SECURITY.md) for the full detail. Summary:
 
 - ✅ bcrypt hashing in one shared function; async; identical login errors (no enumeration).
 - ✅ JWT signed, carrying only non-sensitive ids.
+- ✅ No public signup: users can't create their own account or choose an organization.
 - ✅ `requireAuth` + `requireRole` on every protected route.
 - ✅ Tenant taken from the token, never the request (no mass assignment).
 - ✅ Sensitive fields (`password`, `passportNumber`) never returned.
@@ -21,7 +22,7 @@ See [`SECURITY.md`](SECURITY.md) for the full detail. Summary:
 - ✅ Secrets only in `.env`; fail fast on missing config; never log the connection string.
 - ✅ Least-privilege database user per environment; admin database user deleted.
 - ✅ Destructive scripts fail closed.
-- ⏳ Zod validation, helmet, CORS, rate limiting, body size limit, protected user creation.
+- ⏳ Zod validation, helmet, CORS, rate limiting, body size limit.
 
 **Mindset:** defense in depth. The scariest bugs throw no error: another organization's
 data returned with a clean `200`. "It didn't crash" never means "it's secure."
@@ -153,14 +154,20 @@ data returned with a clean `200`. "It didn't crash" never means "it's secure."
   isolation, passport exposure, case-insensitive duplicate emails).
 - ✅ **Tests have two jobs:** describe the rules (especially business rules) and catch
   silent breakage of rules everyone "knows."
-- ✅ **Role tests generated from the allowed list:** test every role that is _not_
+- ⏳ **Role tests generated from the allowed list:** test every role that is _not_
   allowed, so a newly added role is covered automatically.
 - ✅ **Avoid vacuous passes:** check the list length before asserting "every item…", or
   an empty list passes.
-- ✅ **Setup checks vs behavior checks:** assert the setup worked (signup returned 201)
-  before testing the behavior that depends on it.
-- ✅ **Regression tests** for every bug found (model registration, sparse-index
-  duplicates).
+- ✅ **Use the API only for what you're testing; create everything else directly.** Test
+  users are saved through the model by `createTestUser`, so a broken endpoint fails only
+  its own tests. Whatever the API would have done, the helper must do too (hashing the
+  password).
+- ✅ **Setup fails loudly:** `loginAs` throws if login doesn't return `200`, instead of
+  letting the test fail later with a confusing error.
+- ✅ **Literals for expected results, shared fixtures for setup.** A test that imports the
+  expected message from the code can't notice when that message changes by accident.
+- ✅ **Regression tests** for bugs found (model registration, sparse-index duplicates,
+  public signup).
 - ✅ **Comparing two responses to each other** proves "identical response" claims
   better than checking each against a hardcoded string.
 - **Limit:** a test proves the code matches your stated expectation; it can't catch a
@@ -233,7 +240,7 @@ data returned with a clean `200`. "It didn't crash" never means "it's secure."
 | **Maintainable**      | 4, 13    | Routes / middleware / controllers / models separation; decisions documented       |
 | **Scalable**          | 7        | Indexes matched to queries; deterministic pagination with a cap; async hashing    |
 | **Testable**          | 10       | `app.ts` / `index.ts` split; in-memory database; role tests from the allowed list |
-| **Secure**            | 1        | Tenant from the token; least-privilege database users; fail-closed scripts        |
+| **Secure**            | 1        | No public signup; tenant from the token; least-privilege database users           |
 | **Robust / reliable** | 2, 11    | Global error handler; fail-fast config; idempotent, guarded seed                  |
 | **Well-designed API** | 8        | Versioned resource URLs; correct status codes; `id` not `_id` in responses        |
 
