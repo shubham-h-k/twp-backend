@@ -3,6 +3,7 @@ import "./models";
 import authRoutes from "./routes/auth.routes";
 import applicationRoutes from "./routes/application.routes";
 import employeeRoutes from "./routes/employee.routes";
+import userRoutes from "./routes/user.routes";
 import { API_MESSAGES } from "./constants/api.messages";
 
 const app = express();
@@ -19,6 +20,7 @@ const apiRouter = Router();
 apiRouter.use("/auth", authRoutes);
 apiRouter.use("/applications", applicationRoutes);
 apiRouter.use("/employees", employeeRoutes);
+apiRouter.use("/users", userRoutes);
 
 app.use("/api/v1", apiRouter);
 
