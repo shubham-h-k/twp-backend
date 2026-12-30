@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { Role, ROLES } from "../constants/roles";
+import { ROLE, Role, ROLES } from "../constants/roles";
 import { MODELS } from "../constants/models";
 import { toJSONOptions } from "./schemaOptions";
 
@@ -26,6 +26,15 @@ const userSchema = new mongoose.Schema<IUser>(
     organization: {
       type: mongoose.Schema.Types.ObjectId,
       ref: MODELS.ORGANIZATION,
+      required: function (this: IUser) {
+        return this.role === ROLE.ORG_STAFF;
+      },
+      validate: {
+        validator: function (this: IUser) {
+          return this.role !== ROLE.CASEWORKER;
+        },
+        message: "Caseworkers can't have an organization",
+      },
     },
   },
   { timestamps: true, toJSON: toJSONOptions },

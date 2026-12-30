@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import app from "../app";
-import { IUser, User } from "../models";
+import { ROLE } from "../constants/roles";
+import { IUser, Organization, User } from "../models";
 import { hashPassword } from "../utils/hashPassword";
 import { AUTH } from "./constants";
 import { validUser } from "./fixtures";
@@ -7,11 +9,21 @@ import request from "supertest";
 
 export async function createTestUser(overrides: Partial<IUser> = {}) {
   const userData = { ...validUser, ...overrides };
+
+  const needsOrg =
+    userData.role === ROLE.ORG_STAFF && !("organization" in overrides);
+
+  if (needsOrg) {
+    const org = await Organization.create({ name: `Test Org ${randomUUID()}` });
+    userData.organization = org._id;
+  }
+
   const hash = await hashPassword(userData.password);
   const user = await User.create({
     ...userData,
     password: hash,
   });
+
   return user;
 }
 
